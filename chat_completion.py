@@ -142,8 +142,17 @@ def main() -> int:
               f"{response.text[:500]}", file=sys.stderr)
         return 1
 
-    data = response.json()
-    print(f"Reply: {data['choices'][0]['message']['content']}")
+    try:
+        data = response.json()
+        reply = data["choices"][0]["message"]["content"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        print(f"Error: HTTP {response.status_code} from {url} is not a chat "
+              f"completion (Content-Type: "
+              f"{response.headers.get('Content-Type', 'unknown')}): "
+              f"{response.text[:500]!r}\nCheck {ENV_BASE_URL} and {ENV_MODEL}.",
+              file=sys.stderr)
+        return 1
+    print(f"Reply: {reply}")
     print(f"Latency: {latency_ms:.0f} ms (attempts: {attempts})")
     print(format_usage(data.get("usage")))
     return 0
