@@ -64,6 +64,7 @@ Any service that implements `POST /chat/completions` in the OpenAI format works.
 | OpenAI        | `https://api.openai.com/v1`                                | `gpt-4o-mini`             |
 | Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai`  | `gemini-3.1-flash-lite`   |
 | Groq          | `https://api.groq.com/openai/v1`                           | `llama-3.1-8b-instant`    |
+| Infero        | `https://api.infero.xyz/v1`                                | `deepseek-v4-flash`       |
 | Ollama (local)| `http://localhost:11434/v1`                                | `llama3.2` (any non-empty key, e.g. `ollama`) |
 
 Model names change over time; check the provider's model list. For Gemini,
