@@ -7,6 +7,7 @@ See docs/requirement document.md for the full requirements.
 """
 
 import os
+import random
 import sys
 import time
 from dataclasses import dataclass, field
@@ -16,6 +17,10 @@ import requests
 
 DEFAULT_PROMPT = "Say hello in one short sentence."
 REQUEST_TIMEOUT = 60  # seconds; keeps the script from hanging forever
+MAX_RETRIES = 2  # retries after the first attempt, so 3 attempts in total
+BACKOFF_BASE = 1.0  # seconds; delays are 1s, then 2s (plus jitter)
+MAX_RETRY_AFTER = 30.0  # cap on a server-sent Retry-After, in seconds
+RETRY_STATUSES = {429} | set(range(500, 600))
 
 ENV_BASE_URL = "OPENAI_BASE_URL"
 ENV_API_KEY = "OPENAI_API_KEY"
@@ -68,6 +73,49 @@ def build_request(config: Config, prompt: str) -> Tuple[str, dict, dict]:
     return url, headers, body
 
 
+def backoff_delay(attempt: int, response: Optional[requests.Response]) -> float:
+    """Seconds to wait before retry number `attempt` (0-based).
+
+    Uses the server's Retry-After (in seconds) when present, otherwise
+    exponential backoff (1s, 2s, ...) with a little random jitter.
+    """
+    retry_after = response.headers.get("Retry-After") if response is not None else None
+    if retry_after and retry_after.strip().isdigit():
+        return min(float(retry_after), MAX_RETRY_AFTER)
+    return BACKOFF_BASE * 2 ** attempt + random.uniform(0, 0.25)
+
+
+def post_with_retry(url: str, headers: dict,
+                    body: dict) -> Tuple[requests.Response, int, float]:
+    """POST, retrying up to MAX_RETRIES times on 429, 5xx and network errors.
+
+    Returns (response, attempts, latency_ms of the last attempt). Other
+    statuses are returned at once; after the last attempt the final response
+    is returned (or its network error re-raised) so the caller can report it.
+    """
+    for attempt in range(MAX_RETRIES + 1):
+        response = None
+        start = time.perf_counter()
+        try:
+            response = requests.post(url, headers=headers, json=body,
+                                     timeout=REQUEST_TIMEOUT)
+            latency_ms = (time.perf_counter() - start) * 1000
+            if response.status_code not in RETRY_STATUSES:
+                return response, attempt + 1, latency_ms
+            reason = f"HTTP {response.status_code}"
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            if attempt == MAX_RETRIES:
+                raise
+            reason = type(exc).__name__
+        if attempt == MAX_RETRIES:
+            return response, attempt + 1, latency_ms
+        delay = backoff_delay(attempt, response)
+        print(f"Attempt {attempt + 1} failed ({reason}); "
+              f"retrying in {delay:.1f}s", file=sys.stderr)
+        time.sleep(delay)
+    raise AssertionError("unreachable")
+
+
 def format_usage(usage: Optional[dict]) -> str:
     """Format the response's token usage, or say it was not reported."""
     if not usage:
@@ -83,16 +131,12 @@ def main() -> int:
     prompt = " ".join(sys.argv[1:]) or DEFAULT_PROMPT
     url, headers, body = build_request(config, prompt)
 
-    # Single attempt for now; retry with backoff comes in task 4.
-    attempts = 1
-    start = time.perf_counter()
     try:
-        response = requests.post(url, headers=headers, json=body,
-                                 timeout=REQUEST_TIMEOUT)
+        response, attempts, latency_ms = post_with_retry(url, headers, body)
     except requests.RequestException as exc:
-        print(f"Error: request to {url} failed: {exc}", file=sys.stderr)
+        print(f"Error: request to {url} failed after {MAX_RETRIES + 1} "
+              f"attempts: {exc}", file=sys.stderr)
         return 1
-    latency_ms = (time.perf_counter() - start) * 1000
     if not response.ok:
         print(f"Error: HTTP {response.status_code} from {url}: "
               f"{response.text[:500]}", file=sys.stderr)
