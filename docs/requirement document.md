@@ -4,10 +4,6 @@
 
 Write a short **Python** script that sends a chat completion request to an **OpenAI-compatible endpoint**.
 
-### Original task statement
-
-> Write a short script that sends a chat completion request to an OpenAI compatible endpoint. Read the base URL, API key and model name from environment variables. Retry up to two times with backoff on 429 or 5xx errors, and print the latency and token usage. Paste the code in your reply or share a GitHub gist link.
-
 ### Functional requirements
 
 | ID   | Requirement |
@@ -39,17 +35,24 @@ Write a short **Python** script that sends a chat completion request to an **Ope
 
 ---
 
-## 2. What does "Infero" mean?
+## 2. Using the script with Infero
 
-"Infero" is Latin for *"I bring in / I conclude"*, and it is the root of the English word **inference**. In the context of this task it refers to **LLM inference**: sending input (a prompt) to a trained model hosted behind an API and getting its output (the completion) back. The model is not trained or changed; it is only *run*.
+Infero is HeyElsa's inference gateway for open models such as DeepSeek, Qwen,
+Kimi and GLM. It exposes an OpenAI-compatible API, so this script works with it
+without code changes; only the environment variables change:
 
-In practical terms for this task:
+| Variable          | Value                          |
+|-------------------|--------------------------------|
+| `OPENAI_BASE_URL` | `https://api.infero.xyz/v1`    |
+| `OPENAI_API_KEY`  | an Infero key (`sk-infero-...`) |
+| `OPENAI_MODEL`    | e.g. `deepseek-v4-flash`       |
 
-- **Inference endpoint**: the HTTP server that runs the model, here one that speaks the OpenAI API format (OpenAI itself, or compatible providers/servers such as vLLM, Ollama, LM Studio, Together, Groq, OpenRouter).
-- **Inference request**: the `POST /chat/completions` call the script makes.
-- **Inference metrics**: what the script reports, i.e. **latency** (how long the request took) and **token usage** (how many tokens went in and came out, which is what providers bill on).
+The script sends the key as `Authorization: Bearer <key>`, which is the scheme
+Infero expects. Retries on 429/5xx still apply, and they complement Infero's own
+failover between upstream providers rather than replacing it.
 
-> Assumption: "infero" is read here as shorthand for *inference*. If it refers to a specific product or internal term, this section should be updated.
+"Inference" here means running a trained model: sending a prompt to a hosted
+model and getting the completion back. The model itself is not trained or changed.
 
 ---
 
