@@ -212,6 +212,14 @@ class RetryTests(NoBackoffTestCase):
         self.assertEqual(err.count("(ConnectionError)"), 2)
         self.assertIn("failed after 3 attempts", err)
 
+    def test_malformed_url_not_retried(self):
+        """A base URL without http(s):// fails at once; report 1 attempt, not 3."""
+        code, _, err = run_main("127.0.0.1:1/v1")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.backoff.call_count, 0)
+        self.assertNotIn("Attempt 1 failed", err)
+        self.assertIn("failed after 1 attempt:", err)
+
     def test_timeout_is_retried(self):
         with mock.patch.object(cc, "REQUEST_TIMEOUT", 0.2), \
                 MockServer([ok(delay=1)]) as srv:

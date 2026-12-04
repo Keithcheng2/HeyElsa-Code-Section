@@ -73,6 +73,14 @@ def build_request(config: Config, prompt: str) -> Tuple[str, dict, dict]:
     return url, headers, body
 
 
+class RequestFailed(Exception):
+    """A request got no HTTP response; records how many attempts were made."""
+
+    def __init__(self, attempts: int, cause: requests.RequestException):
+        super().__init__(str(cause))
+        self.attempts = attempts
+
+
 def backoff_delay(attempt: int, response: Optional[requests.Response]) -> float:
     """Seconds to wait before retry number `attempt` (0-based).
 
@@ -91,7 +99,9 @@ def post_with_retry(url: str, headers: dict,
 
     Returns (response, attempts, latency_ms of the last attempt). Other
     statuses are returned at once; after the last attempt the final response
-    is returned (or its network error re-raised) so the caller can report it.
+    is returned so the caller can report it. A request that gets no response
+    raises RequestFailed: at once if it cannot be retried (e.g. a malformed
+    URL), otherwise after the last attempt.
     """
     for attempt in range(MAX_RETRIES + 1):
         response = None
@@ -103,9 +113,10 @@ def post_with_retry(url: str, headers: dict,
             if response.status_code not in RETRY_STATUSES:
                 return response, attempt + 1, latency_ms
             reason = f"HTTP {response.status_code}"
-        except (requests.ConnectionError, requests.Timeout) as exc:
-            if attempt == MAX_RETRIES:
-                raise
+        except requests.RequestException as exc:
+            retryable = isinstance(exc, (requests.ConnectionError, requests.Timeout))
+            if not retryable or attempt == MAX_RETRIES:
+                raise RequestFailed(attempt + 1, exc) from exc
             reason = type(exc).__name__
         if attempt == MAX_RETRIES:
             return response, attempt + 1, latency_ms
@@ -133,9 +144,10 @@ def main() -> int:
 
     try:
         response, attempts, latency_ms = post_with_retry(url, headers, body)
-    except requests.RequestException as exc:
-        print(f"Error: request to {url} failed after {MAX_RETRIES + 1} "
-              f"attempts: {exc}", file=sys.stderr)
+    except RequestFailed as exc:
+        plural = "" if exc.attempts == 1 else "s"
+        print(f"Error: request to {url} failed after {exc.attempts} "
+              f"attempt{plural}: {exc}", file=sys.stderr)
         return 1
     if not response.ok:
         print(f"Error: HTTP {response.status_code} from {url}: "
