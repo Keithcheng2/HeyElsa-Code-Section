@@ -8,8 +8,9 @@ See docs/requirement document.md for the full requirements.
 
 import os
 import sys
+import time
 from dataclasses import dataclass, field
-from typing import Tuple
+from typing import Optional, Tuple
 
 import requests
 
@@ -67,18 +68,31 @@ def build_request(config: Config, prompt: str) -> Tuple[str, dict, dict]:
     return url, headers, body
 
 
+def format_usage(usage: Optional[dict]) -> str:
+    """Format the response's token usage, or say it was not reported."""
+    if not usage:
+        return "Tokens: not reported"
+    return ("Tokens: "
+            f"prompt={usage.get('prompt_tokens', '?')}, "
+            f"completion={usage.get('completion_tokens', '?')}, "
+            f"total={usage.get('total_tokens', '?')}")
+
+
 def main() -> int:
     config = load_config()
     prompt = " ".join(sys.argv[1:]) or DEFAULT_PROMPT
     url, headers, body = build_request(config, prompt)
 
     # Single attempt for now; retry with backoff comes in task 4.
+    attempts = 1
+    start = time.perf_counter()
     try:
         response = requests.post(url, headers=headers, json=body,
                                  timeout=REQUEST_TIMEOUT)
     except requests.RequestException as exc:
         print(f"Error: request to {url} failed: {exc}", file=sys.stderr)
         return 1
+    latency_ms = (time.perf_counter() - start) * 1000
     if not response.ok:
         print(f"Error: HTTP {response.status_code} from {url}: "
               f"{response.text[:500]}", file=sys.stderr)
@@ -86,7 +100,8 @@ def main() -> int:
 
     data = response.json()
     print(f"Reply: {data['choices'][0]['message']['content']}")
-    # Latency and token usage reporting comes in task 5.
+    print(f"Latency: {latency_ms:.0f} ms (attempts: {attempts})")
+    print(format_usage(data.get("usage")))
     return 0
 
 
