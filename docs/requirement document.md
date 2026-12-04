@@ -36,7 +36,6 @@ Write a short **Python** script that sends a chat completion request to an **Ope
 
 - `chat_completion.py` in the repository root (or `src/`).
 - A short `README.md` section showing how to set the environment variables and run the script.
-- Final hand-off: paste the code in the reply, or share a GitHub gist link.
 
 ---
 
