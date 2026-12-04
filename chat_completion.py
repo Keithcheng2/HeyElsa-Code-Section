@@ -9,6 +9,12 @@ See docs/requirement document.md for the full requirements.
 import os
 import sys
 from dataclasses import dataclass, field
+from typing import Tuple
+
+import requests
+
+DEFAULT_PROMPT = "Say hello in one short sentence."
+REQUEST_TIMEOUT = 60  # seconds; keeps the script from hanging forever
 
 ENV_BASE_URL = "OPENAI_BASE_URL"
 ENV_API_KEY = "OPENAI_API_KEY"
@@ -47,13 +53,41 @@ def load_config() -> Config:
     )
 
 
+def build_request(config: Config, prompt: str) -> Tuple[str, dict, dict]:
+    """Return the URL, headers and JSON body for a chat completion request."""
+    url = f"{config.base_url}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {config.api_key}",
+        "Content-Type": "application/json",
+    }
+    body = {
+        "model": config.model,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    return url, headers, body
+
+
 def main() -> int:
     config = load_config()
-    print(f"Using model {config.model!r} at {config.base_url}")
-    # Implemented in later tasks: request builder (task 3), retry with
-    # backoff (task 4), latency/usage reporting (task 5).
-    print("Sending the request is not implemented yet", file=sys.stderr)
-    return 1
+    prompt = " ".join(sys.argv[1:]) or DEFAULT_PROMPT
+    url, headers, body = build_request(config, prompt)
+
+    # Single attempt for now; retry with backoff comes in task 4.
+    try:
+        response = requests.post(url, headers=headers, json=body,
+                                 timeout=REQUEST_TIMEOUT)
+    except requests.RequestException as exc:
+        print(f"Error: request to {url} failed: {exc}", file=sys.stderr)
+        return 1
+    if not response.ok:
+        print(f"Error: HTTP {response.status_code} from {url}: "
+              f"{response.text[:500]}", file=sys.stderr)
+        return 1
+
+    data = response.json()
+    print(f"Reply: {data['choices'][0]['message']['content']}")
+    # Latency and token usage reporting comes in task 5.
+    return 0
 
 
 if __name__ == "__main__":
